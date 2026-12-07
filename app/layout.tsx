@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./token.css";
 
 export const metadata: Metadata = {
   title: "vinext on Cloudflare Workers",

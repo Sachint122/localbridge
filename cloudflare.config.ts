@@ -14,6 +14,8 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       IMAGES: bindings.images(),
+      MCP_CONFIG: bindings.kv({ id: "a842d30cc78a47ba9a2f78643ce3b009" }),
+      ADMIN_KEY: bindings.secret(),
     },
   }),
 });
