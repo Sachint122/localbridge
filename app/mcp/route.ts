@@ -1,7 +1,7 @@
 import { json, kv, readConfig, verifyMcpAccessToken } from "../api/_lib";
 
 export const runtime = "edge";
-type Session = { remoteSessionId?: string; protocolVersion?: string; createdAt: number };
+type Session = { remoteSessionId?: string; protocolVersion?: string; createdAt: number; lastPersistedAt?: number };
 async function authorized(request: Request) {
   const accessToken = new URL(request.url).searchParams.get("access_token");
   return Boolean(accessToken && await verifyMcpAccessToken(accessToken));
@@ -34,12 +34,25 @@ async function relay(request: Request): Promise<Response> {
     for (const name of ["content-type", "cache-control", "last-event-id", "retry-after"]) {
       const value = upstream.headers.get(name); if (value) responseHeaders.set(name, value);
     }
-    if (request.method === "POST" && session && (remoteId || session.remoteSessionId)) {
-      session.remoteSessionId = remoteId || session.remoteSessionId;
-      session.protocolVersion = protocol || session.protocolVersion;
-      const publicSessionId = incomingSession || crypto.randomUUID();
-      await kv().put(`session:${publicSessionId}`, JSON.stringify(session), { expirationTtl: 86400 });
-      responseHeaders.set("mcp-session-id", publicSessionId);
+    if (request.method === "POST" && session) {
+      const nextRemoteSessionId = remoteId || session.remoteSessionId;
+      const nextProtocolVersion = protocol || session.protocolVersion;
+      const now = Date.now();
+      const refreshDue = now - (session.lastPersistedAt ?? session.createdAt) >= 6 * 60 * 60 * 1000;
+      const sessionChanged =
+        !incomingSession ||
+        nextRemoteSessionId !== session.remoteSessionId ||
+        nextProtocolVersion !== session.protocolVersion ||
+        refreshDue;
+
+      if (nextRemoteSessionId && sessionChanged) {
+        session.remoteSessionId = nextRemoteSessionId;
+        session.protocolVersion = nextProtocolVersion;
+        session.lastPersistedAt = now;
+        const publicSessionId = incomingSession || crypto.randomUUID();
+        await kv().put(`session:${publicSessionId}`, JSON.stringify(session), { expirationTtl: 86400 });
+        responseHeaders.set("mcp-session-id", publicSessionId);
+      }
     }
     if (upstream.status === 405 || upstream.status === 501) responseHeaders.set("allow", upstream.headers.get("allow") || "POST, GET, DELETE");
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
